@@ -1,0 +1,405 @@
+#include "../include/algebra.hpp"
+
+#include <cmath>
+#include <memory>
+
+// Infinity
+
+enum infinity
+{
+  traditional_infinity,
+  negative_infinity,
+  aleph,
+};
+
+infinity abs(infinity const &val)
+{
+  infinity n;
+
+  switch (val)
+  {
+  case negative_infinity:
+    n = traditional_infinity;
+    break;
+  default:
+    n = val;
+  }
+
+  return n;
+}
+
+infinity operator-(infinity const &val)
+{
+  infinity n;
+
+  switch (val)
+  {
+  case traditional_infinity:
+    return negative_infinity;
+  case negative_infinity:
+    return traditional_infinity;
+  case aleph:
+    n = aleph;
+    break;
+  }
+
+  return n;
+}
+
+std::ostream &operator<<(std::ostream &os, const infinity &inf)
+{
+  switch (inf)
+  {
+  case traditional_infinity:
+    os << "inf";
+    break;
+  case negative_infinity:
+    os << "-inf";
+    break;
+  case aleph:
+    os << (char)2135;
+    break;
+  }
+  return os;
+}
+
+// AlgebraicVal type
+
+struct AlgebraicVal
+{
+  union
+  {
+    int lit;
+    char var;
+    infinity inf;
+    std::unique_ptr<Monadic> mo;
+    std::unique_ptr<Functor> ft;
+  };
+  enum Type
+  {
+    LIT,
+    VAR,
+    INF,
+    MO,
+    FT,
+  } t;
+
+  AlgebraicVal(int literal)
+  {
+    lit = literal;
+    t = LIT;
+  }
+
+  AlgebraicVal(char variable_name)
+  {
+    var = variable_name;
+    t = VAR;
+  }
+
+  AlgebraicVal(infinity infinity_type)
+  {
+    inf = infinity_type;
+    t = INF;
+  }
+
+  AlgebraicVal(Monadic operation)
+  {
+    mo = std::make_unique<Monadic>(operation);
+    t = MO;
+  }
+
+  AlgebraicVal(Functor operation)
+  {
+    ft = std::make_unique<Functor>(operation);
+    t = FT;
+  }
+
+  AlgebraicVal(const AlgebraicVal &val)
+  {
+    *this = val;
+  }
+
+  inline bool is_literal() const
+  {
+    return t == LIT;
+  }
+
+  virtual ~AlgebraicVal()
+  {
+    switch (t)
+    {
+    case MO:
+      mo.~unique_ptr();
+      break;
+    case FT:
+      ft.~unique_ptr();
+    default:
+      break;
+    }
+  }
+
+  AlgebraicVal &operator=(AlgebraicVal other)
+  {
+    if (this == &other)
+      return *this;
+
+    std::swap(this->lit, other.lit);
+    std::swap(this->t, other.t);
+
+    return *this;
+  }
+
+  friend std::ostream &operator<<(std::ostream &os, const AlgebraicVal &val)
+  {
+    switch (val.t)
+    {
+    case LIT:
+      os << val.lit;
+      break;
+    case VAR:
+      os << val.var;
+      break;
+    case INF:
+      os << val.inf;
+      break;
+    case MO:
+      os << val.mo; // Pointer?
+      break;
+    case FT:
+      os << val.ft; // ditto
+      break;
+    }
+    return os;
+  }
+
+  int signum() const
+  {
+    switch (t)
+    {
+    case LIT:
+      return lit;
+    case VAR:
+      return 1;
+    case INF:
+      return (inf == negative_infinity) ? -1 : 1;
+    default:
+      return printf("TODO: signum\n");
+    }
+  }
+};
+
+// Trait definitions
+
+template <>
+struct monadic_trait<Addition>
+{
+  static AlgebraicVal combine(const AlgebraicVal &a, const AlgebraicVal &b)
+  {
+    if (a.is_literal() && b.is_literal())
+      return AlgebraicVal(a.lit + b.lit);
+
+    return AlgebraicVal(Addition(a, b));
+  }
+
+  friend std::ostream &operator<<(std::ostream &os, const Addition &value)
+  {
+    if (value.b.signum() < 0)
+    {
+    }
+    os << value.a << " + " << value.b;
+    return os;
+  }
+};
+
+template <>
+struct monadic_trait<Subtraction>
+{
+  static AlgebraicVal combine(const AlgebraicVal &a, const AlgebraicVal &b)
+  {
+    return monadic_trait<Addition>::combine(a, -b);
+  }
+};
+
+template <>
+struct monadic_trait<Multiplication>
+{
+  static AlgebraicVal combine(const AlgebraicVal &a, const AlgebraicVal &b)
+  {
+    if (a.is_literal() && b.is_literal())
+      return AlgebraicVal(a.lit + b.lit);
+
+    return AlgebraicVal(Addition(a, b));
+  }
+
+  friend std::ostream &operator<<(std::ostream &os, const Multiplication &value)
+  {
+    os << value.a << value.b;
+    return os;
+  }
+};
+
+template <>
+struct monadic_trait<Division>
+{
+  static AlgebraicVal combine(const AlgebraicVal &a, const AlgebraicVal &b)
+  {
+    if (b == 0)
+      return AlgebraicVal(traditional_infinity);
+
+    if (a.is_literal() && b.is_literal())
+      return AlgebraicVal(a.lit / b.lit);
+  }
+};
+
+template <>
+struct monadic_trait<Exp>
+{
+  static AlgebraicVal combine(const AlgebraicVal &a, const AlgebraicVal &b)
+  {
+    if (a.is_literal() && b.is_literal())
+    {
+      return AlgebraicVal((int)std::pow(a.lit, b.lit));
+    }
+
+    return AlgebraicVal(Exp(a, b));
+  }
+
+  friend std::ostream &operator<<(std::ostream &os, const Exp &value)
+  {
+    os << value.a << "^(" << value.b << ")";
+    return os;
+  }
+};
+
+// Functors
+
+template <>
+struct functor_trait<Abs>
+{
+  static AlgebraicVal fmap(const AlgebraicVal &val)
+  {
+    switch (val.t)
+    {
+    case AlgebraicVal::Type::LIT:
+      return AlgebraicVal(std::abs(val.lit));
+    case AlgebraicVal::Type::INF:
+      return AlgebraicVal(abs(val.inf));
+    case AlgebraicVal::Type::FT:
+      return (std::is_same_v<decltype(val.ft), std::unique_ptr<Neg>>)
+                 ? val.ft->val
+                 : AlgebraicVal(Abs(val));
+    default:
+      return AlgebraicVal(Abs(val));
+    }
+  }
+
+  friend std::ostream &to_ascii(std::ostream &os, const Abs &op)
+  {
+    os << "|" << op.val << "|";
+    return os;
+  }
+};
+
+template <>
+struct functor_trait<Neg>
+{
+  static AlgebraicVal fmap(const AlgebraicVal &val)
+  {
+    switch (val.t)
+    {
+    case AlgebraicVal::Type::LIT:
+      return AlgebraicVal(-val.lit);
+    case AlgebraicVal::Type::INF:
+      return AlgebraicVal(-val.inf);
+    case AlgebraicVal::Type::FT:
+      return (std::is_same_v<decltype(val.ft), std::unique_ptr<Abs>>)
+                 ? AlgebraicVal(Neg(val.ft->val))
+                 : AlgebraicVal(Neg(val));
+    default:
+      return AlgebraicVal(Neg(val));
+    }
+  }
+
+  friend std::ostream &to_ascii(std::ostream &os, const Neg &op)
+  {
+    os << "-" << op.val;
+    return os;
+  }
+};
+
+// Operator defs
+
+// Algebraic Values
+
+AlgebraicVal operator+(const AlgebraicVal &lhs, const AlgebraicVal &rhs)
+{
+  return monadic_trait<Addition>::combine(lhs, rhs);
+}
+
+AlgebraicVal operator-(const AlgebraicVal &lhs, const AlgebraicVal &rhs)
+{
+  return monadic_trait<Subtraction>::combine(lhs, rhs);
+}
+
+AlgebraicVal operator*(const AlgebraicVal &lhs, const AlgebraicVal &rhs)
+{
+  return monadic_trait<Multiplication>::combine(lhs, rhs);
+}
+
+AlgebraicVal operator/(const AlgebraicVal &lhs, const AlgebraicVal &rhs)
+{
+  return monadic_trait<Division>::combine(lhs, rhs);
+}
+
+AlgebraicVal exp(const AlgebraicVal &lhs, const AlgebraicVal &rhs)
+{
+  return monadic_trait<Exp>::combine(lhs, rhs);
+}
+
+// Logic
+
+/*auto operator<=>(const AlgebraicVal &lhs, long int rhs) {
+  switch (lhs.t) {
+  case AlgebraicVal::Type::LIT:
+    return lhs.lit <=> rhs;
+  case AlgebraicVal::Type::INF:
+    return std::strong_ordering::greater;
+  case AlgebraicVal::Type::VAR:
+    return
+  }
+  }*/
+
+bool operator==(const AlgebraicVal &lhs, long int rhs)
+{
+  switch (lhs.t)
+  {
+  case AlgebraicVal::Type::LIT:
+    return lhs.lit == rhs;
+  case AlgebraicVal::Type::INF:
+  case AlgebraicVal::Type::VAR:
+    return false;
+  default:
+    printf("TODO: operator== for AlgebraicVal\n");
+    return true;
+  }
+}
+
+// Unary
+
+AlgebraicVal abs(AlgebraicVal const &val)
+{
+  return functor_trait<Abs>::fmap(val);
+}
+
+AlgebraicVal operator-(AlgebraicVal const &val)
+{
+  return functor_trait<Neg>::fmap(val);
+}
+
+// In-place operators
+
+AlgebraicVal &operator+=(AlgebraicVal &lhs, const AlgebraicVal &other)
+{
+  lhs = lhs + other;
+  return lhs;
+}
