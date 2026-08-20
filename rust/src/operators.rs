@@ -123,6 +123,10 @@ impl From<f64> for AlgebraicVal {
     }
 }
 
+fn lit(l: i128) -> AlgebraicVal {
+    
+}
+
 // Algebraic trait
 
 impl Algebraic for AlgebraicVal {
